@@ -20,7 +20,7 @@ struct PcCheckItem {
     // the installation goes on.
     enum class Status { Ok, Failed, Unknown, Warning };
     // "arm64", "gpu", "driver", "memory", "gpuShare", "windowsMemory",
-    // "pagefile" (64 GB only), "vcRuntime", "disk". On Linux "arm64", "gpu", "driver",
+    // "vcRuntime", "disk". On Linux "arm64", "gpu", "driver",
     // "cudaLibrary", "glibc", "memory", "memoryFree", "disk".
     std::string id;
     // "Windows on Arm", "NVIDIA GPU", ...
@@ -110,27 +110,16 @@ struct PcFacts {
 };
 
 // The server installer's limits, which its options can change there.
+//
+// The memory size is not among them: this fork removed the memory-size
+// checks, so the setup no longer judges how much memory a PC has.
 struct PcCheckLimits {
 #ifdef _WIN32
-    double minMemoryGB = 120;
-    // From here up to minMemoryGB a warning rather than a failure: a PC
-    // with 64 GB runs the server only with the settings for it
-    // (experimental).
-    double experimentalMemoryGB = 60;
     double minShareGB = 32;
     double minDiskGB = 50;
     std::string minDriver = "616.41";
     std::string computeCap = "12.1";
 #else
-    // install.sh's: MemTotal is a few GB less than the 128 GB of modules,
-    // so 100 only tells the DGX Spark from smaller machines; no driver
-    // version of its own, the CUDA version decides: the server package's
-    // (package.json "cuda"), 13.0 before one is installed, which DGX OS
-    // 7's driver 580 runs.
-    double minMemoryGB = 100;
-    // A machine with 64 GB (MemTotal a few GB less): a warning, as on
-    // Windows.
-    double experimentalMemoryGB = 56;
     double minShareGB = 0;
     double minDiskGB = 50;
     std::string minDriver;
@@ -141,8 +130,8 @@ struct PcCheckLimits {
 
 // The checks of this PC the server's own installer (install.ps1) makes
 // before it installs anything, with its limits and in its order: Windows
-// on Arm, the NVIDIA N1X GPU, its driver, the memory, the GPU's share of
-// it, the Visual C++ runtime where the server needs one, and the free
+// on Arm, the NVIDIA N1X GPU, its driver, the GPU's share of the memory,
+// the Visual C++ runtime where the server needs one, and the free
 // disk space; and after the share, the memory it leaves Windows for the
 // server's pinned tables (ServerMemory::check()). GB here is 2^30 bytes,
 // as PowerShell's 1GB is. A PC with 64 GB warns rather than fails (the

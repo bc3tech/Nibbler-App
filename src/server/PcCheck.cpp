@@ -83,36 +83,10 @@ DriverNeed driverNeed(const std::string& cuda)
 }
 #endif
 
-// What a PC with 64 GB is told: the server runs there only with smaller
-// settings (the server's docs/memory.md, "64 GB machines"), which the
-// setup applies itself; measured on one such PC (issue #4). Short: it is a
-// row of the setup's PC check, whose window does not scroll.
-#ifdef _WIN32
-constexpr const char* k64GbNote =
-    "Experimental, run on one such PC: the setup uses the server's settings for 64 GB machines (its "
-    "docs/memory.md; changed under Settings), with the lookup tables in a 48 GB GPU share, which Memory for "
-    "Windows below checks, and a large pagefile is advised. Servers up to 0.4.6 may fail while they build "
-    "their CUDA graphs.";
-#else
-constexpr const char* k64GbNote =
-    "Experimental, run on one such Windows PC: the setup uses the server's settings for 64 GB machines (its "
-    "docs/memory.md; changed under Settings), which Memory free now below checks. Servers up to 0.4.6 may "
-    "fail while they build their CUDA graphs.";
-#endif
-
-#ifdef _WIN32
-// Windows' commit limit a PC with 64 GB is advised to have. The reporter
-// of issue #4 crashed once with 59 of 60.7 GB committed, and ran without a
-// crash with a pagefile of 64 GB initial, 96 GB at most (committed up to
-// 63.2 GB). Windows sees about 15 GB of memory beside a 48 GB share, so
-// that pagefile makes the limit about 79 GB as Windows starts; the limit
-// grows with the pagefile, so the figure read is the initial one.
-constexpr double kCommitAdvisedGB = 72;
-constexpr const char* kPagefileFix =
-    "Give Windows a large pagefile: Settings > System > About > Advanced system settings > Performance "
-    "Settings > Advanced > Virtual memory > Change, 65536 MB initial and 98304 MB maximum, then restart. "
-    "With a 48 GB GPU share Windows keeps only about 15 GB of memory.";
-#endif
+// This fork removed the memory-size checks: the setup no longer judges how
+// much memory a PC has, so there is no 64 GB experimental note and no
+// pagefile advice of its own. The memory the model needs is still checked
+// where it can be (ServerMemory::check, below).
 
 // Set when the process ends with a check still running: nvidia-smi is
 // then ended rather than waited for (CheckThreads).
@@ -638,24 +612,13 @@ std::vector<PcCheckItem> evaluate(const PcFacts& facts, const PcCheckLimits& lim
                                     limits.minDriver.c_str(), kDriverPage)));
     }
 
-    // The memory installed. 64 GB warns: the server runs there only with
-    // the settings for it, as an experiment.
+    // The memory installed. This fork removed the memory-size check: the
+    // amount is reported, but it is never a warning or a failure.
     if (facts.installedMemoryBytes <= 0) {
         items.push_back(item("memory", "Memory", Status::Unknown, "could not be read"));
-    } else if (facts.installedMemoryBytes < limits.minMemoryGB * kGiB
-               && facts.installedMemoryBytes >= limits.experimentalMemoryGB * kGiB) {
-        items.push_back(item("memory", "Memory", Status::Warning,
-                             format("%s installed (needs %s GB; 64 GB is experimental)",
-                                    gb(facts.installedMemoryBytes).c_str(), number(limits.minMemoryGB).c_str()),
-                             k64GbNote));
     } else {
-        items.push_back(item(
-            "memory", "Memory", passIf(facts.installedMemoryBytes >= limits.minMemoryGB * kGiB),
-            format("%s installed (needs %s GB)", gb(facts.installedMemoryBytes).c_str(),
-                   number(limits.minMemoryGB).c_str()),
-            format("The Nibbler server needs at least %s GB of memory (the 128 GB model of the "
-                   "laptop; 64 GB only as an experiment); this PC has %s.",
-                   number(limits.minMemoryGB).c_str(), gb(facts.installedMemoryBytes).c_str())));
+        items.push_back(item("memory", "Memory", Status::Ok,
+                             format("%s installed", gb(facts.installedMemoryBytes).c_str())));
     }
 
     // The GPU's share of it: DXGI's figure, or nvidia-smi's where DXGI
@@ -685,24 +648,8 @@ std::vector<PcCheckItem> evaluate(const PcFacts& facts, const PcCheckLimits& lim
             return item.id == id && item.status == Status::Failed;
         });
     };
-    if (!failed("memory") && !failed("gpuShare"))
-        items.push_back(ServerMemory::check(ServerMemory::fromPc(facts), sixtyFourGb(items)
-                                                                              ? ServerMemory::sixtyFourGbSettings()
-                                                                              : ServerSettings()));
-
-    // A PC with 64 GB: Windows' commit limit, which its little memory
-    // beside the share and a small pagefile leave close to what it commits.
-    if (sixtyFourGb(items)) {
-        if (facts.commitLimitBytes <= 0)
-            items.push_back(item("pagefile", "Pagefile", Status::Unknown,
-                                 "the commit limit could not be read; a large pagefile is advised"));
-        else
-            items.push_back(item("pagefile", "Pagefile",
-                                 facts.commitLimitBytes >= kCommitAdvisedGB * kGiB ? Status::Ok : Status::Warning,
-                                 format("Windows can commit %s (its memory and the pagefile; %s GB advised)",
-                                        gb(facts.commitLimitBytes).c_str(), number(kCommitAdvisedGB).c_str()),
-                                 kPagefileFix));
-    }
+    if (!failed("gpuShare"))
+        items.push_back(ServerMemory::check(ServerMemory::fromPc(facts), ServerSettings()));
 
     // The Visual C++ runtime, where this build of the server needs it.
     if (!facts.vcRuntimeNeeded.empty()) {
@@ -826,37 +773,21 @@ std::vector<PcCheckItem> evaluate(const PcFacts& facts, const PcCheckLimits& lim
                              "build the server from source on this machine."));
     }
 
-    // The memory: one pool for Linux and the GPU.
+    // The memory: one pool for Linux and the GPU. This fork removed the
+    // memory-size check: the amount is reported, but it is never a warning
+    // or a failure.
     const std::string note = facts.wsl
         ? "WSL: this is what Windows gives Linux; the GPU share is set in Windows (NVIDIA app)"
         : "Linux and the GPU share it: there is no GPU memory share to set";
     if (facts.installedMemoryBytes <= 0) {
         items.push_back(item("memory", "Memory", Status::Unknown, "could not be read"));
-    } else if (facts.installedMemoryBytes < limits.minMemoryGB * kGiB
-               && facts.installedMemoryBytes >= limits.experimentalMemoryGB * kGiB) {
-        // 64 GB: only with the settings for it, as an experiment.
-        items.push_back(item("memory", "Memory", Status::Warning,
-                             format("%s (needs %s GB; 64 GB is experimental); %s",
-                                    gb(facts.installedMemoryBytes).c_str(), number(limits.minMemoryGB).c_str(),
-                                    note.c_str()),
-                             k64GbNote));
     } else {
-        items.push_back(item("memory", "Memory", passIf(facts.installedMemoryBytes >= limits.minMemoryGB * kGiB),
-                             format("%s (needs %s GB); %s", gb(facts.installedMemoryBytes).c_str(),
-                                    number(limits.minMemoryGB).c_str(), note.c_str()),
-                             format("The Nibbler server needs a machine with 128 GB of memory (the DGX Spark; "
-                                    "64 GB only as an experiment); this one has %s.",
-                                    gb(facts.installedMemoryBytes).c_str())));
+        items.push_back(item("memory", "Memory", Status::Ok,
+                             format("%s; %s", gb(facts.installedMemoryBytes).c_str(), note.c_str())));
     }
-    // What of it is free now; where the memory failed, that row says what
-    // to do already. A machine with 64 GB is judged with its settings.
-    const bool memoryFailed = std::any_of(items.begin(), items.end(), [](const PcCheckItem& check) {
-        return check.id == "memory" && check.status == Status::Failed;
-    });
-    if (!memoryFailed)
-        items.push_back(ServerMemory::check(ServerMemory::fromPc(facts), sixtyFourGb(items)
-                                                                              ? ServerMemory::sixtyFourGbSettings()
-                                                                              : ServerSettings()));
+    // What of it is free now. The memory-size check is gone, so this is
+    // always made.
+    items.push_back(ServerMemory::check(ServerMemory::fromPc(facts), ServerSettings()));
 
     // Free disk space, less what the model files already there take.
     if (facts.freeDiskBytes < 0) {
@@ -964,10 +895,12 @@ bool allPassed(const std::vector<PcCheckItem>& items)
 
 bool sixtyFourGb(const std::vector<PcCheckItem>& items)
 {
-    // The memory's row warns only for the experimental range.
-    return std::any_of(items.begin(), items.end(), [](const PcCheckItem& check) {
-        return check.id == "memory" && check.status == PcCheckItem::Status::Warning;
-    });
+    // This fork removed the memory-size checks, so the memory row never
+    // warns for the experimental range and this is always false. It is
+    // kept so the callers compile; the 64 GB settings are no longer applied
+    // automatically.
+    (void)items;
+    return false;
 }
 
 void runAsync(Object* context, const ServerLayout& target, int64_t modelBytesPresent,
