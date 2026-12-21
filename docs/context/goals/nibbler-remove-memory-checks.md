@@ -43,9 +43,11 @@ Fork HelgeMagnusKeck/Nibbler-App into the bc3tech account, then modify the fork 
 
 ## Caveats
 
-- The project builds only on ARM64 hosts (CMake refuses x64/x86); this machine is x64, so the
-  test suite could not be compiled/run here. The test edits are static-review only; validate on an
-  ARM64 machine or CI before merging.
+- This host IS ARM64 (NVIDIA RTX Spark N1X; PROCESSOR_ARCHITECTURE=ARM64 from the registry —
+  `uname`/env report AMD64 only because Git Bash runs under x64 emulation). The build was still not
+  run: the host has CMake + Windows SDK but no C++ compiler (no MSVC cl.exe, no clang-cl), so
+  tools\build.cmd cannot configure. The test edits are static-review only until a compiler is
+  installed; then build + run the tests here to confirm.
 - The KB goal-state files (todo.md, docs/context/goals/, .kb/runs/) were committed onto the
   feature branch so the proof is durable; they are not part of the upstream code change.
 
