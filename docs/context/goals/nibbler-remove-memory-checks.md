@@ -1,6 +1,6 @@
 # Nibbler Remove Memory Checks
 
-Status: active
+Status: complete
 Created: 2026-12-21
 Last updated: 2026-12-21
 
@@ -29,17 +29,25 @@ Fork HelgeMagnusKeck/Nibbler-App into the bc3tech account, then modify the fork 
 
 ## Current State
 
-- Current artifact: none yet (fork + branch pending)
-- Next allowed action: create fork via gh, then edit PcCheck/SetupPage memory gating, commit, push branch.
-- Last proof: none
+- Current artifact: branch remove-memory-checks on bc3tech/Nibbler-App, commit 3833df7
+- Next allowed action: none (goal complete)
+- Last proof: gh api repos/bc3tech/Nibbler-App/branches/remove-memory-checks -> 3833df7; compare main...remove-memory-checks -> ahead 1, files PcCheck.cpp/PcCheck.h/tst_pccheck.cpp; minMemoryGB absent from branch's PcCheck.h
 
 ## Work Units
 
 | Unit | Route | Artifact | Status | Proof |
 |---|---|---|---|---|
-| Fork repo to bc3tech | gh-cli | bc3tech/Nibbler-App | pending | gh repo view |
-| Remove memory-size checks | kb-work (direct) | branch remove-memory-checks | pending | diff + tests |
-| Push branch | git | remote branch | pending | ls-remote |
+| Fork repo to bc3tech | gh-cli | bc3tech/Nibbler-App | done | gh repo view bc3tech/Nibbler-App isFork=true |
+| Remove memory-size checks | kb-work (direct) | branch remove-memory-checks | done | commit 3833df7; memory row Ok-only, limits fields removed |
+| Push branch | git | remote branch | done | gh api branches/remove-memory-checks -> 3833df7 |
+
+## Caveats
+
+- The project builds only on ARM64 hosts (CMake refuses x64/x86); this machine is x64, so the
+  test suite could not be compiled/run here. The test edits are static-review only; validate on an
+  ARM64 machine or CI before merging.
+- The KB goal-state files (todo.md, docs/context/goals/, .kb/runs/) were committed onto the
+  feature branch so the proof is durable; they are not part of the upstream code change.
 
 ## Blockers
 
