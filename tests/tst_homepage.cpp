@@ -1206,8 +1206,10 @@ std::vector<PcCheckItem> pcWith64Gb()
         return item;
     };
     using Status = PcCheckItem::Status;
+    // This fork removed the memory-size checks: the memory row reports the
+    // size as Ok, never a warning, so the 64 GB experimental path is gone.
     return { made("arm64", "Windows on Arm", Status::Ok, "ARM64"),
-             made("memory", "Memory", Status::Warning, "64.0 GB installed (needs 120 GB; 64 GB is experimental)"),
+             made("memory", "Memory", Status::Ok, "64.0 GB installed"),
              made("gpuShare", "GPU memory share", Status::Ok, "48.0 GB (needs 32 GB; from DXGI)"),
              made("windowsMemory", "Memory for Windows", Status::Ok, "14.7 GB for Windows") };
 }
@@ -1220,6 +1222,9 @@ std::vector<PcCheckItem> pcWith64Gb()
 // user's own are kept, and a check after that does not change them.
 NIBBLER_TEST_CASE(aPcWith64GbGetsTheSettingsForItFromTheSetup)
 {
+    // This fork removed the memory-size checks: a 64 GB PC is no longer
+    // special. The setup does not save the experimental 64 GB settings and
+    // shows no "64 GB machine" line; the defaults stay.
     TempDir dir("nibbler-setup");
     SettingsManager settings(dir.path() + "/settings.db");
     const std::string root = dir.path() + "/Nibbler";
@@ -1235,45 +1240,15 @@ NIBBLER_TEST_CASE(aPcWith64GbGetsTheSettingsForItFromTheSetup)
 
     controller.setPcCheck(pcWith64Gb());
     NIBBLER_VERIFY(waitFor([&] { return !controller.pcCheckRunning(); }));
+    // No 64 GB experimental settings saved: the settings stay the defaults.
     const ServerSettings saved = ServerInstallation::readSettings(ServerLayout(root));
-    NIBBLER_VERIFY(saved.tablesGpu);
-    NIBBLER_COMPARE(saved.ctx, 81920);
-    NIBBLER_COMPARE(saved.slots, 1);
-    NIBBLER_VERIFY(saved.kv8);
-    NIBBLER_COMPARE(saved.kvGib, 1.0);
-    NIBBLER_VERIFY(saved.images);
-    NIBBLER_VERIFY(saved.imageCacheMib == std::optional<int>(32));
-    NIBBLER_COMPARE(saved.promptChunk, 4096);
-    NIBBLER_VERIFY(saved.snapshots == std::optional<int>(8));
-    NIBBLER_VERIFY(saved == ServerMemory::sixtyFourGbSettings(saved));
+    NIBBLER_COMPARE(saved.ctx, ServerSettings().ctx);
+    NIBBLER_VERIFY(!PcCheck::sixtyFourGb(controller.pcCheck()));
 
     page.showStep(SetupPage::DoneStep);
     NIBBLER_VERIFY(waitFor([&] { return !controller.memoryCheckRunning() && controller.memoryPlan().has_value(); }));
     page.activateLayout();
-    const std::string used = "64 GB machine: the experimental 64 GB settings are used; you can change them under "
-                             "Settings. Run on one such PC; servers up to 0.4.6 may fail while they build their "
-                             "CUDA graphs. A large Windows pagefile is advised: 64 GB initial, 96 GB at most.";
-    NIBBLER_VERIFY(shown(labelSaying(&page, used), &page));
-    // The plan was made with them: one request at a time.
-    NIBBLER_COMPARE(controller.memoryPlan()->slots, 1);
-    std::cout << "   Done step with the line: " << page.heightForWidth(900) << " of " << 820 - 32 - 80 << " px\n";
-    NIBBLER_VERIFY(page.heightForWidth(900) <= 820 - 32 - 80);
-
-    // Settings of the user's own: kept, and said so.
-    ServerSettings own = saved;
-    own.ctx = 131072;
-    NIBBLER_VERIFY(controller.saveSettings(own));
-    page.activateLayout();
-    NIBBLER_VERIFY(anyLabelStartsWith(&page, "64 GB machine: your own settings are kept", true));
-    controller.setPcCheck(pcWith64Gb());
-    NIBBLER_VERIFY(waitFor([&] { return !controller.pcCheckRunning(); }));
-    NIBBLER_COMPARE(ServerInstallation::readSettings(ServerLayout(root)).ctx, 131072);
-
-    // Not a PC with 64 GB: no line.
-    std::vector<PcCheckItem> big = pcWith64Gb();
-    big[1].status = PcCheckItem::Status::Ok;
-    controller.setPcCheck(big);
-    page.activateLayout();
+    // No "64 GB machine" line any more.
     NIBBLER_VERIFY(!anyLabelStartsWith(&page, "64 GB machine", true));
 }
 
@@ -1282,6 +1257,9 @@ NIBBLER_TEST_CASE(aPcWith64GbGetsTheSettingsForItFromTheSetup)
 // names what it does not take.
 NIBBLER_TEST_CASE(anOlderServerOnA64GbPcIsToldWhatItLacks)
 {
+    // This fork removed the memory-size checks: a 64 GB PC is no longer
+    // special, so an older server is not told what the experimental 64 GB
+    // settings lack -- those settings are never applied.
     TempDir dir("nibbler-setup");
     SettingsManager settings(dir.path() + "/settings.db");
     const std::string root = dir.path() + "/Nibbler";
@@ -1298,20 +1276,16 @@ NIBBLER_TEST_CASE(anOlderServerOnA64GbPcIsToldWhatItLacks)
     NIBBLER_VERIFY(waitFor([&] { return !controller.pcCheckRunning(); }));
     controller.setPcCheck(pcWith64Gb());
     NIBBLER_VERIFY(!controller.pcCheckRunning());
+    // No experimental 64 GB settings saved: the settings stay the defaults.
     const ServerSettings saved = ServerInstallation::readSettings(ServerLayout(root));
-    NIBBLER_COMPARE(saved.ctx, 81920);
-    NIBBLER_COMPARE(saved.slots, 1);
-    NIBBLER_COMPARE(saved.promptChunk, 4096);
+    NIBBLER_COMPARE(saved.ctx, ServerSettings().ctx);
     NIBBLER_VERIFY(!saved.tablesGpu);
-    NIBBLER_VERIFY(!saved.snapshots.has_value());
+    NIBBLER_VERIFY(!PcCheck::sixtyFourGb(controller.pcCheck()));
 
     page.showStep(SetupPage::DoneStep);
     page.activateLayout();
-    NIBBLER_VERIFY(anyLabelStartsWith(&page,
-                                      "64 GB machine: the installed server does not take --tables-gpu and "
-                                      "--snapshots yet, which the experimental 64 GB settings need; a newer "
-                                      "server does.",
-                                      true));
+    // No "does not take --tables-gpu" line: the 64 GB path is gone.
+    NIBBLER_VERIFY(!anyLabelStartsWith(&page, "64 GB machine", true));
 }
 
 // ---------------------------------------------------------------------

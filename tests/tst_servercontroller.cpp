@@ -464,6 +464,9 @@ NIBBLER_TEST_CASE(theMemoryPlanIsAskedOfTheServer)
 // through. Other PCs keep the check's own row, at once.
 NIBBLER_TEST_CASE(aPcWith64GbIsJudgedByTheServersPlan)
 {
+    // This fork removed the memory-size checks: the memory row is never a
+    // warning, so the 64 GB re-plan path no longer runs. The check keeps
+    // its own memory row for every PC.
     TempDir dir("nibbler-controller");
     SettingsManager settings(dir.path() + "/settings.db");
     const std::string root = dir.path() + "/Nibbler";
@@ -490,44 +493,27 @@ NIBBLER_TEST_CASE(aPcWith64GbIsJudgedByTheServersPlan)
         return item;
     };
     using Status = PcCheckItem::Status;
-    const std::vector<PcCheckItem> big = { made("memory", Status::Ok, "128.0 GB installed (needs 120 GB)"),
+    const std::vector<PcCheckItem> big = { made("memory", Status::Ok, "128.0 GB installed"),
                                            made("gpuShare", Status::Ok, "64.0 GB"),
                                            made("windowsMemory", Status::Ok, "the check's own") };
     controller.setPcCheck(big);
     NIBBLER_VERIFY(!controller.pcCheckRunning());
     NIBBLER_COMPARE(controller.pcCheck().back().value, std::string("the check's own"));
 
+    // A 64 GB PC is no longer special: the memory row is Ok, not a warning,
+    // and the check keeps its own memory row -- no 64 GB re-plan.
     std::vector<PcCheckItem> small = big;
-    small[0] = made("memory", Status::Warning, "64.0 GB installed (needs 120 GB; 64 GB is experimental)");
+    small[0] = made("memory", Status::Ok, "64.0 GB installed");
     int signals = 0;
     ScopedConnection connection = controller.pcChecked.connect([&signals] { ++signals; });
     controller.setPcCheck(small);
-    NIBBLER_VERIFY(controller.pcCheckRunning());
     NIBBLER_VERIFY(waitFor([&] { return !controller.pcCheckRunning(); }));
     NIBBLER_COMPARE(signals, 1);
     const PcCheckItem& row = controller.pcCheck().back();
-    std::cout << "   64 GB, the stand-in's plan: " << row.value << '\n';
+    std::cout << "   64 GB, no re-plan: " << row.value << '\n';
     NIBBLER_COMPARE(row.id, std::string("windowsMemory"));
-    NIBBLER_COMPARE(static_cast<int>(row.status), static_cast<int>(Status::Ok));
-    // Asked with --tables-gpu: the stand-in names the tables on the GPU.
-    NIBBLER_VERIFY(row.value.find("its lookup tables in the GPU share (the server's plan)") != std::string::npos);
-    NIBBLER_VERIFY(row.value.find("keeps about 0.8 GB there") != std::string::npos);
-
-    // The server's range for a 32 GB share on such a PC.
-    SetEnvironmentVariableW(
-        L"FAKE_NIBBLER_PLAN",
-        L"{\"format\":1,\"ok\":true,\"error\":\"\",\"system\":{\"gpuShare\":34359738368,\"sharedGpuMemory\":"
-        L"16492674416,\"ramTotal\":32963873177,\"ramFree\":25769803776,\"ramInstalled\":68719476736},\"need\":"
-        L"{\"device\":48157949542,\"pinned\":794568949},\"plan\":{\"kvGib\":1,\"snapshots\":8},\"advice\":"
-        L"{\"minShareGb\":48,\"maxShareGb\":53,\"text\":\"\"}}");
-    controller.setPcCheck(small);
-    NIBBLER_VERIFY(waitFor([&] { return !controller.pcCheckRunning(); }));
-    SetEnvironmentVariableW(L"FAKE_NIBBLER_PLAN", nullptr);
-    const PcCheckItem& tooSmall = controller.pcCheck().back();
-    std::cout << "   32 GB share: " << tooSmall.fix << '\n';
-    NIBBLER_COMPARE(static_cast<int>(tooSmall.status), static_cast<int>(Status::Warning));
-    // The server's 53 held to the 48 GB the NVIDIA app gives a PC with 64.
-    NIBBLER_VERIFY(tooSmall.fix.find("at least 48 GB (at most 48 GB") != std::string::npos);
+    NIBBLER_COMPARE(row.value, std::string("the check's own"));
+    NIBBLER_VERIFY(!PcCheck::sixtyFourGb(controller.pcCheck()));
 }
 
 // Beside a running server -- the stand-in on the installation's port,
@@ -576,12 +562,16 @@ NIBBLER_TEST_CASE(besideARunningServerAPlanIsTakenWhereTheServerCountsIt)
         return item;
     };
     using Status = PcCheckItem::Status;
+    // This fork removed the memory-size checks: the memory row is Ok, not a
+    // warning, so the 64 GB re-plan never runs and the check keeps its own
+    // row beside the running server too.
     const std::vector<PcCheckItem> small = {
-        made("memory", Status::Warning, "64.0 GB installed (needs 120 GB; 64 GB is experimental)"),
+        made("memory", Status::Ok, "64.0 GB installed"),
         made("gpuShare", Status::Ok, "48.0 GB"), made("windowsMemory", Status::Ok, "the check's own")
     };
 
-    // Counted as stopped: both plans taken.
+    // Counted as stopped: the memory plan is taken, but the PC check keeps
+    // its own row (no 64 GB re-plan).
     const std::wstring counted = std::to_wstring(port) + L":pid=" + std::to_wstring(server.pid);
     SetEnvironmentVariableW(L"FAKE_NIBBLER_RUNNING", counted.c_str());
     controller.checkMemory();
@@ -591,10 +581,9 @@ NIBBLER_TEST_CASE(besideARunningServerAPlanIsTakenWhereTheServerCountsIt)
     NIBBLER_VERIFY(controller.memoryPlan()->runningCounted);
     NIBBLER_COMPARE(controller.memoryPlan()->runningPid, server.pid);
     controller.setPcCheck(small);
-    NIBBLER_VERIFY(controller.pcCheckRunning());
     NIBBLER_VERIFY(waitFor([&] { return !controller.pcCheckRunning(); }));
     std::cout << "   counted: " << controller.pcCheck().back().value << '\n';
-    NIBBLER_VERIFY(controller.pcCheck().back().value.find("(the server's plan)") != std::string::npos);
+    NIBBLER_COMPARE(controller.pcCheck().back().value, std::string("the check's own"));
 
     // Found, not counted: neither taken.
     const std::wstring uncounted = std::to_wstring(port) + L":uncounted:pid=" + std::to_wstring(server.pid);
@@ -609,7 +598,8 @@ NIBBLER_TEST_CASE(besideARunningServerAPlanIsTakenWhereTheServerCountsIt)
     SetEnvironmentVariableW(L"FAKE_NIBBLER_RUNNING", nullptr);
     SetEnvironmentVariableW(L"FAKE_NIBBLER_PLAN_LOG", nullptr);
 
-    // Every plan with the running server's port.
+    // Only the memory plans were asked (the PC check no longer re-plans for
+    // a 64 GB PC), each with the running server's port.
     std::string lines;
     NIBBLER_VERIFY(Paths::readFile(log, &lines));
     int asked = 0;
@@ -620,7 +610,7 @@ NIBBLER_TEST_CASE(besideARunningServerAPlanIsTakenWhereTheServerCountsIt)
         ++asked;
         NIBBLER_VERIFY(line.find("--port [" + std::to_string(port) + "]") != std::string::npos);
     }
-    NIBBLER_COMPARE(asked, 4);
+    NIBBLER_COMPARE(asked, 2);
 
     controller.stop();
     waitFor([&] { return controller.status().state == ServerState::Stopped; }, 10000);
