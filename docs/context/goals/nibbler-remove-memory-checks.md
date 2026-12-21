@@ -44,10 +44,11 @@ Fork HelgeMagnusKeck/Nibbler-App into the bc3tech account, then modify the fork 
 ## Caveats
 
 - This host IS ARM64 (NVIDIA RTX Spark N1X; PROCESSOR_ARCHITECTURE=ARM64 from the registry —
-  `uname`/env report AMD64 only because Git Bash runs under x64 emulation). The build was still not
-  run: the host has CMake + Windows SDK but no C++ compiler (no MSVC cl.exe, no clang-cl), so
-  tools\build.cmd cannot configure. The test edits are static-review only until a compiler is
-  installed; then build + run the tests here to confirm.
+  `uname`/env report AMD64 only because Git Bash runs under x64 emulation). The build tools are
+  Visual Studio 18 Insiders (found via vcvarsarm64; `vswhere -products *` misses the Insiders channel).
+- VERIFIED: full Debug build + full test suite run on this ARM64 host — 46/46 tests pass, 0 failed,
+  including the rewritten memory-check tests. The four 64 GB experimental-settings tests
+  (tst_homepage x2, tst_servercontroller x2) were updated to the removed behaviour.
 - The KB goal-state files (todo.md, docs/context/goals/, .kb/runs/) were committed onto the
   feature branch so the proof is durable; they are not part of the upstream code change.
 
