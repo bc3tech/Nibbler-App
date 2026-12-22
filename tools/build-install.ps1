@@ -38,19 +38,9 @@ function Show-Usage {
     Write-Host '  --uninstall    take the install away; settings and server stay'
 }
 
-function Wait-ForKey {
-    if ($env:NIBBLER_NO_PAUSE) { return }
-    try {
-        $null = $Host.UI.RawUI.ReadKey('NoEcho, IncludeKeyDown')
-    } catch {
-        Read-Host 'Press any key to continue' | Out-Null
-    }
-}
-
 function Exit-Fail {
     Write-Host ''
     Write-Host 'BUILD-INSTALL FAILED.'
-    if (-not $env:NIBBLER_NO_PAUSE) { Wait-ForKey }
     exit 1
 }
 
@@ -64,12 +54,10 @@ foreach ($Arg in $args) {
     if ($Arg -ieq '--tests') { $Tests = $true; continue }
     if ($Arg -ieq '-h' -or $Arg -ieq '--help') {
         Show-Usage
-        if (-not $env:NIBBLER_NO_PAUSE) { Wait-ForKey }
         exit 2
     }
     Write-Host "Error: unknown argument `"$Arg`"."
     Show-Usage
-    if (-not $env:NIBBLER_NO_PAUSE) { Wait-ForKey }
     exit 2
 }
 
@@ -265,5 +253,4 @@ Write-Host ''
 Write-Host "Installed: $Exe"
 Write-Host 'Start it from the Start menu, or run that path.'
 Write-Host 'Uninstall with: tools\build-install.cmd --uninstall'
-if (-not $env:NIBBLER_NO_PAUSE) { Wait-ForKey }
 exit 0
